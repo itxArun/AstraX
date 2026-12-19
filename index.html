@@ -1,1 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Aura Duel - Step 1 AR Prototype</title>
+  <!-- Google MediaPipe Hands CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
 
+    body {
+      background: #05070d;
+      color: #fff;
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    #gameCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+    }
+
+    #webcam {
+      display: none;
+    }
+
+    /* Sci-Fi HUD Overlay */
+    .hud {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 16px;
+    }
+
+    .hud-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge {
+      background: rgba(10, 18, 36, 0.75);
+      border: 1px solid rgba(0, 240, 255, 0.45);
+      box-shadow: 0 0 12px rgba(0, 240, 255, 0.25);
+      backdrop-filter: blur(6px);
+      padding: 8px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      color: #00f0ff;
+    }
+
+    .score-box {
+      color: #ff2a85;
+      border-color: rgba(255, 42, 133, 0.55);
+      box-shadow: 0 0 12px rgba(255, 42, 133, 0.3);
+      font-size: 16px;
+    }
+
+    .btn-switch {
+      pointer-events: auto;
+      background: rgba(0, 240, 255, 0.18);
+      border: 1px solid #00f0ff;
+      color: #fff;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-switch:active {
+      transform: scale(0.95);
+    }
+
+    /* Center Crosshair */
+    .crosshair {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 34px;
+      height: 34px;
+      transform: translate(-50%, -50%);
+      border: 1.5px solid rgba(0, 240, 255, 0.35);
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .crosshair::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 4px;
+      height: 4px;
+      background: #00f0ff;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    .hud-bottom {
+      text-align: center;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.85);
+      text-shadow: 0 1px 4px #000;
+      background: rgba(0, 0, 0, 0.45);
+      padding: 8px 12px;
+      border-radius: 20px;
+      align-self: center;
+    }
+
+    /* Start Screen Overlay */
+    #startScreen {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      background: radial-gradient(circle at center, #0e172a 0%, #05070d 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+    }
+
+    #startScreen h1 {
+      font-size: 34px;
+      letter-spacing: 2px;
+      color: #00f0ff;
+      text-shadow: 0 0 20px rgba(0, 240, 255, 0.7);
+      margin-bottom: 10px;
+    }
+
+    #startScreen p {
+      color: #b0c4de;
+      font-size: 14px;
+      max-width: 340px;
+      line-height: 1.5;
+      margin-bottom: 26px;
+    }
+
+    #startBtn {
+      background: linear-gradient(135deg, #00f0ff, #0077ff);
+      color: #020617;
+      border: none;
+      padding: 15px 34px;
+      font-size: 16px;
+      font-weight: 800;
+      border-radius: 30px;
+      cursor: pointer;
+      box-shadow: 0 0 25px rgba(0, 240, 255, 0.6);
+      letter-spacing: 1px;
+    }
+
+    #startBtn:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    #errorMsg {
+      color: #ff4d6d;
+      font-size: 13px;
+      margin-top: 16px;
+      max-width: 320px;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Start Screen -->
+  <div id="startScreen">
+    <h1>AURA DUEL</h1>
+    <p>Camera ke saamne haath laayein aur <b>Index Finger (Ungli)</b> point karke Neon Laser fire karein!</p>
+    <button id="startBtn">START AR CAMERA</button>
+    <div id="errorMsg"></div>
+  </div>
+
+  <!-- Hidden Video Element -->
+  <video id="webcam" playsinline autoplay muted></video>
+
+  <!-- Main AR Render Canvas -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Crosshair -->
+  <div class="crosshair"></div>
+
+  <!-- HUD -->
+  <div class="hud">
+    <div class="hud-top">
+      <div class="badge" id="statusBadge">AI: READY</div>
+      <div class="badge score-box" id="scoreBadge">HITS: 0</div>
+      <button class="btn-switch" id="switchCamBtn">Flip Cam</button>
+    </div>
+    <div class="hud-bottom" id="gestureHint">
+      Point Index Finger 👉 to Fire Laser
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById('webcam');
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const startScreen = document.getElementById('startScreen');
+    const startBtn = document.getElementById('startBtn');
+    const errorMsg = document.getElementById('errorMsg');
+    const statusBadge = document.getElementById('statusBadge');
+    const scoreBadge = document.getElementById('scoreBadge');
+    const gestureHint = document.getElementById('gestureHint');
+    const switchCamBtn = document.getElementById('switchCamBtn');
+
+    let facingMode = 'user'; // Default 'user' (selfie) for easy solo testing; flip to 'environment' for back cam
+    let currentStream = null;
+    let isRunning = false;
+    let score = 0;
+
+    // Game Entities
+    let lasers = [];
+    let particles = [];
+    let lastFireTime = 0;
+    const FIRE_COOLDOWN = 170; // milliseconds between shots
+
+    // Floating Practice Drone
+    const drone = {
+      x: window.innerWidth / 2,
+      y: window.innerHeight * 0.28,
+      radius: 34,
+      angle: 0,
+      flash: 0
+    };
+
+    // Web Audio API (Zero external sound files required)
+    let audioCtx = null;
+    function playLaserSound() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(950, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(140, audioCtx.currentTime + 0.14);
+
+        gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.14);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.14);
+      } catch (e) {}
+    }
+
+    function playHitSound() {
+      try {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(220, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(55, audioCtx.currentTime + 0.2);
+
+        gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.2);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.2);
+      } catch (e) {}
+    }
+
+    // Resize Canvas to Full Screen
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Initialize MediaPipe Hands
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 0, // 0 = Lite & Fast (60 FPS on mobile), 1 = Full
+      minDetectionConfidence: 0.65,
+      minTrackingConfidence: 0.6
+    });
+
+    let latestLandmarks = [];
+    hands.onResults((results) => {
+      latestLandmarks = results.multiHandLandmarks || [];
+      if (latestLandmarks.length > 0) {
+        statusBadge.textContent = `HANDS: ${latestLandmarks.length}`;
+        statusBadge.style.color = '#00ff88';
+      } else {
+        statusBadge.textContent = 'SCANNING...';
+        statusBadge.style.color = '#00f0ff';
+      }
+    });
+
+    // Start / Switch Camera
+    async function startCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach(track => track.stop());
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('Camera access nahi mila. Kripya HTTPS link (Vercel/GitHub) par kholein.');
+      }
+
+      const constraints = {
+        audio: false,
+        video: {
+          facingMode: facingMode,
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      };
+
+      currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+      video.srcObject = currentStream;
+      await video.play();
+    }
+
+    // Helper: Map normalized MediaPipe landmarks to full-screen cover canvas
+    function getCoverTransform() {
+      const vw = video.videoWidth || 1280;
+      const vh = video.videoHeight || 720;
+      const cw = canvas.width;
+      const ch = canvas.height;
+      const videoAspect = vw / vh;
+      const canvasAspect = cw / ch;
+
+      let drawW, drawH, offsetX, offsetY;
+      if (canvasAspect > videoAspect) {
+        drawW = cw;
+        drawH = cw / videoAspect;
+        offsetX = 0;
+        offsetY = (ch - drawH) / 2;
+      } else {
+        drawH = ch;
+        drawW = ch * videoAspect;
+        offsetX = (cw - drawW) / 2;
+        offsetY = 0;
+      }
+      return { drawW, drawH, offsetX, offsetY };
+    }
+
+    function landmarkToScreen(lm, transform, isMirrored) {
+      let x = transform.offsetX + lm.x * transform.drawW;
+      if (isMirrored) x = canvas.width - x;
+      const y = transform.offsetY + lm.y * transform.drawH;
+      return { x, y };
+    }
+
+    function dist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+
+    // Detect Finger Gun / Index Point Gesture
+    function isFingerPointing(pts) {
+      const wrist = pts[0];
+      const indexExtended = dist(wrist, pts[8]) > dist(wrist, pts[6]) * 1.15;
+      const middleCurled = dist(wrist, pts[12]) < dist(wrist, pts[10]) * 1.12;
+      const ringCurled = dist(wrist, pts[16]) < dist(wrist, pts[14]) * 1.12;
+      const pinkyCurled = dist(wrist, pts[20]) < dist(wrist, pts[18]) * 1.12;
+
+      return indexExtended && middleCurled && ringCurled && pinkyCurled;
+    }
+
+    // Spawn Neon Laser Bolt
+    function fireLaser(tip, pip) {
+      const now = performance.now();
+      if (now - lastFireTime < FIRE_COOLDOWN) return;
+      lastFireTime = now;
+
+      let vx = tip.x - pip.x;
+      let vy = tip.y - pip.y;
+      let len = Math.hypot(vx, vy);
+
+      // Agar ungli seedha camera ki taraf point ho, toh crosshair/drone ki taraf aim karein
+      if (len < 18) {
+        vx = (canvas.width / 2) - tip.x;
+        vy = (canvas.height * 0.35) - tip.y;
+        len = Math.hypot(vx, vy) || 1;
+      }
+
+      const speed = 28;
+      lasers.push({
+        x: tip.x,
+        y: tip.y,
+        vx: (vx / len) * speed,
+        vy: (vy / len) * speed,
+        life: 60
+      });
+
+      // Muzzle spark particles
+      spawnParticles(tip.x, tip.y, '#00f0ff', 6);
+      playLaserSound();
+      if (navigator.vibrate) navigator.vibrate(25);
+    }
+
+    function spawnParticles(x, y, color, count) {
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const speed = 2 + Math.random() * 6;
+        particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          alpha: 1,
+          color
+        });
+      }
+    }
+
+    // Draw Hand Aura & Skeleton
+    function drawHandAura(pts, firing) {
+      const auraColor = firing ? '#ff2a85' : '#00f0ff';
+
+      // Glowing Aura Ring on Palm Center (Landmark 9)
+      const palm = pts[9];
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(palm.x, palm.y, firing ? 38 : 26, 0, Math.PI * 2);
+      ctx.strokeStyle = auraColor;
+      ctx.lineWidth = 3;
+      ctx.shadowBlur = 18;
+      ctx.shadowColor = auraColor;
+      ctx.stroke();
+
+      // Glowing Fingertip Core (Index Tip = 8)
+      const tip = pts[8];
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, firing ? 14 : 8, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.shadowBlur = 25;
+      ctx.shadowColor = auraColor;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Update & Draw Practice Drone
+    function updateAndDrawDrone() {
+      drone.angle += 0.025;
+      drone.x = (canvas.width / 2) + Math.sin(drone.angle) * (canvas.width * 0.28);
+      drone.y = (canvas.height * 0.26) + Math.cos(drone.angle * 2) * 28;
+
+      if (drone.flash > 0) drone.flash--;
+
+      ctx.save();
+      ctx.translate(drone.x, drone.y);
+
+      // Outer Energy Ring
+      ctx.beginPath();
+      ctx.arc(0, 0, drone.radius, 0, Math.PI * 2);
+      ctx.strokeStyle = drone.flash > 0 ? '#ffffff' : '#ff2a85';
+      ctx.lineWidth = 4;
+      ctx.shadowBlur = 20;
+      ctx.shadowColor = '#ff2a85';
+      ctx.stroke();
+
+      // Inner Core
+      ctx.beginPath();
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
+      ctx.fillStyle = drone.flash > 0 ? '#00f0ff' : 'rgba(255, 42, 133, 0.75)';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Main Render Loop
+    let isProcessingFrame = false;
+    async function renderLoop() {
+      if (!isRunning) return;
+
+      const isMirrored = facingMode === 'user';
+      const transform = getCoverTransform();
+
+      // 1. Draw Camera Video Frame
+      ctx.save();
+      if (isMirrored) {
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(video, transform.offsetX, transform.offsetY, transform.drawW, transform.drawH);
+      ctx.restore();
+
+      // Subtle dark sci-fi tint so neon lasers pop clearly
+      ctx.fillStyle = 'rgba(4, 10, 24, 0.22)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 2. Send Frame to MediaPipe Hands
+      if (video.readyState >= 2 && !isProcessingFrame) {
+        isProcessingFrame = true;
+        hands.send({ image: video }).finally(() => {
+          isProcessingFrame = false;
+        });
+      }
+
+      // 3. Draw Floating Target Drone
+      updateAndDrawDrone();
+
+      // 4. Process Detected Hands
+      let anyFiring = false;
+      for (const lmList of latestLandmarks) {
+        const screenPts = lmList.map(lm => landmarkToScreen(lm, transform, isMirrored));
+        const firing = isFingerPointing(screenPts);
+        if (firing) {
+          anyFiring = true;
+          fireLaser(screenPts[8], screenPts[6]);
+        }
+        drawHandAura(screenPts, firing);
+      }
+
+      gestureHint.textContent = anyFiring
+        ? '🔥 LASER FIRING!'
+        : 'Point Index Finger 👉 to Fire Laser';
+
+      // 5. Update & Draw Neon Lasers
+      for (let i = lasers.length - 1; i >= 0; i--) {
+        const l = lasers[i];
+        const prevX = l.x;
+        const prevY = l.y;
+        l.x += l.vx;
+        l.y += l.vy;
+        l.life--;
+
+        // Draw Glowing Beam
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(prevX, prevY);
+        ctx.lineTo(l.x, l.y);
+        ctx.strokeStyle = '#00f0ff';
+        ctx.lineWidth = 8;
+        ctx.lineCap = 'round';
+        ctx.shadowBlur = 22;
+        ctx.shadowColor = '#00f0ff';
+        ctx.stroke();
+
+        // White Hot Core
+        ctx.beginPath();
+        ctx.moveTo(prevX, prevY);
+        ctx.lineTo(l.x, l.y);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+
+        // Check Collision with Practice Drone
+        if (dist(l, drone) < drone.radius + 12) {
+          score += 10;
+          scoreBadge.textContent = `HITS: ${score}`;
+          drone.flash = 8;
+          spawnParticles(drone.x, drone.y, '#ff2a85', 18);
+          playHitSound();
+          lasers.splice(i, 1);
+          continue;
+        }
+
+        if (l.life <= 0 || l.x < 0 || l.x > canvas.width || l.y < 0 || l.y > canvas.height) {
+          lasers.splice(i, 1);
+        }
+      }
+
+      // 6. Update & Draw Sparks
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.alpha -= 0.05;
+
+        if (p.alpha <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.shadowBlur = 10;
+        ctx.shadowColor = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    // Start Button Handler
+    startBtn.addEventListener('click', async () => {
+      startBtn.disabled = true;
+      startBtn.textContent = 'STARTING CAMERA...';
+      errorMsg.textContent = '';
+
+      try {
+        await startCamera();
+        startScreen.style.display = 'none';
+        isRunning = true;
+        renderLoop();
+      } catch (err) {
+        startBtn.disabled = false;
+        startBtn.textContent = 'TRY AGAIN';
+        errorMsg.textContent = err.message || 'Camera permission denied ya device supported nahi hai.';
+      }
+    });
+
+    // Flip Front / Back Camera
+    switchCamBtn.addEventListener('click', async () => {
+      facingMode = facingMode === 'user' ? 'environment' : 'user';
+      try {
+        await startCamera();
+      } catch (e) {
+        alert('Camera switch nahi ho paya.');
+      }
+    });
+  </script>
+</body>
+</html>
